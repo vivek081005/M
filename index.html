@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <!-- Keyboard resize ko native aur smooth banane ke liye ye tag sabse zaroori hai -->
+  <!-- Essential tag to make keyboard resize native and smooth -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content" />
   <meta name="referrer" content="origin" />
   <title>Viku - Watch Together</title>
@@ -29,7 +29,7 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', sans-serif; }
 
-    /* HARD LOCK: Screen ko scroll hone se rokega, sirf keyboard space lega */
+    /* HARD LOCK: Prevents screen scrolling, only takes keyboard space */
     html, body {
       height: 100dvh;
       overflow: hidden;
@@ -119,7 +119,7 @@
     #theaterRoom { display: none; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
 
     @media (max-width: 849px) {
-      .theater-left { flex-shrink: 0; } /* Player size fixed, won't squeeze */
+      .theater-left { flex-shrink: 0; } 
       .theater-right {
         display: flex; flex-direction: column; gap: 8px;
         flex: 1; min-height: 0; 
@@ -283,8 +283,9 @@
                 </div>
               </div>
 
+              <!-- Dudu is waiting for Bubu -->
               <div id="friendWaiting" class="friend-waiting-text">
-                Waiting for admin to start the stream...
+                Dudu is waiting for Bubu to play the stream...
               </div>
             </div>
 
@@ -293,7 +294,7 @@
               <button class="outline" style="background:#fff; color:#0f172a; border:none; padding:10px 20px; border-radius:30px;" onclick="resumeFriendVideo()">Tap to Watch</button>
             </div>
 
-            <!-- Native Player (Dono ke pass ab proper timeline aayegi) -->
+            <!-- Native Player (Both will now have a proper timeline) -->
             <video id="mainVideo" style="display:none;" playsinline controls></video>
           </div>
         </div>
@@ -305,6 +306,8 @@
           <div class="chat-header">
             <div class="title" style="font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px;" id="chatCardTitle">Live Chat</div>
             <div style="display: flex; align-items: center; gap: 8px;">
+              <!-- Restart Stream Button (Admin Only) -->
+              <button id="restartStreamBtn" style="display: none; font-size: 11px; padding: 2px 8px; border: 1px solid #10b981; border-radius: 12px; background: transparent; color: #10b981; cursor: pointer;" onclick="restartStream()">Restart</button>
               <span style="font-size: 11px; color: #10b981; font-weight: 600;">Active</span>
             </div>
           </div>
@@ -466,6 +469,10 @@
       updateStatus(mode, mode === 'Connected');
 
       document.getElementById('hostControls').style.display = isHost ? 'flex' : 'none';
+      
+      // Show Restart button only for Host when Connected
+      document.getElementById('restartStreamBtn').style.display = (isHost && mode === 'Connected') ? 'inline-flex' : 'none';
+      
       document.getElementById('friendWaiting').style.display = (!isHost && mode === 'Connected') ? 'block' : 'none';
       
       vid.setAttribute('controls', 'true');
@@ -556,6 +563,22 @@
       }
       if (d.cmd === 'FRIEND_LEFT') { handleFriendDisconnect(); return; }
       
+      // Handle Stop and Wait from Admin
+      if (d.cmd === 'STOP_AND_WAIT') {
+        vid.pause();
+        vid.removeAttribute('src');
+        vid.load();
+        vid.style.display = 'none';
+        
+        document.getElementById('welcomeScreen').style.display = 'flex';
+        document.getElementById('hostControls').style.display = 'none';
+        document.getElementById('friendWaiting').style.display = 'block';
+        document.getElementById('tapPlayOverlay').style.display = 'none';
+        
+        showToast("Bubu is restarting the stream...");
+        return;
+      }
+
       if (d.cmd === 'LOAD_URL') {
         document.getElementById('welcomeScreen').style.display = 'none';
         vid.style.display = 'block';
@@ -619,7 +642,7 @@
       }
       if (!isLocallyTyping) { isLocallyTyping = true; conn.send({ cmd: 'TYPING', isTyping: true }); }
       clearTimeout(localTypingTimer);
-      localTypingTimer = setTimeout(() => { isLocallyTyping = false; if (conn && conn.open) conn.send({ cmd: 'TYPING', isTyping: false }); }, 1500);
+      localTypingTimer = setTimeout(() => { isLocallyTyping = false; if (conn && conn.open) conn.send({ cmd: 'TYPING', isTyping: false }); }, 2500);
     }
 
     function setRemoteTyping(isTyping) {
@@ -631,7 +654,7 @@
         box.appendChild(bubble);
         bubble.classList.add('show');
         box.scrollTop = box.scrollHeight;
-        remoteTypingFallbackTimer = setTimeout(() => { bubble.classList.remove('show'); }, 3000);
+        remoteTypingFallbackTimer = setTimeout(() => { bubble.classList.remove('show'); }, 3500);
       } else { bubble.classList.remove('show'); }
     }
 
@@ -660,6 +683,31 @@
       const shareUrl = window.location.origin + window.location.pathname + '#' + myActivePin;
       if (navigator.share) { navigator.share({ title: 'Join my Viku room', text: 'Room PIN: ' + myActivePin, url: shareUrl }).catch(() => {}); }
       else { navigator.clipboard.writeText(shareUrl); showToast('Link copied'); }
+    }
+
+    // Function to Restart the stream (Admin only)
+    function restartStream() {
+      if (!isHost) return;
+
+      // 1. Stop local video
+      vid.pause();
+      vid.removeAttribute('src');
+      vid.load();
+      vid.style.display = 'none';
+
+      // 2. Reset UI to welcome screen for Host
+      document.getElementById('welcomeScreen').style.display = 'flex';
+      document.getElementById('hostControls').style.display = 'flex';
+      document.getElementById('friendWaiting').style.display = 'none';
+      document.getElementById('tapPlayOverlay').style.display = 'none';
+      document.getElementById('videoUrlInput').value = ''; // Clear old link
+
+      // 3. Send stop signal to friend
+      if (conn && conn.open) {
+        conn.send({ cmd: 'STOP_AND_WAIT' });
+      }
+
+      showToast("Stream stopped. Paste new link to restart.");
     }
 
     window.onload = () => {
